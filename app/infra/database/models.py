@@ -3,10 +3,12 @@
 from datetime import UTC, datetime
 
 from sqlalchemy import (
+    Boolean,
     JSON,
     Column,
     DateTime,
     Float,
+    ForeignKey,
     Index,
     Integer,
     String,
@@ -70,6 +72,60 @@ class AlertRecord(Base):
     created_at = Column(DateTime, nullable=False, default=_utcnow)
     resolved_at = Column(DateTime, nullable=True)
 
+    assigned_to_user_id = Column(
+        String(36),
+        ForeignKey("users.user_id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+
+
+
+class AlertHistoryRecord(Base):
+    """Audit history of fraud alert investigations."""
+
+    __tablename__ = "alert_history"
+
+    event_id = Column(String(36), primary_key=True)
+
+    alert_id = Column(
+        String(64),
+        ForeignKey("alerts.alert_id"),
+        nullable=False,
+    )
+
+    actor_user_id = Column(
+        String(36),
+        ForeignKey("users.user_id", ondelete="SET NULL"),
+        nullable=True,
+    )
+
+    actor_username = Column(String(64), nullable=False)
+
+    action = Column(String(32), nullable=False)
+
+    old_status = Column(String(32), nullable=True)
+    new_status = Column(String(32), nullable=True)
+
+    old_assignee_id = Column(String(36), nullable=True)
+    new_assignee_id = Column(String(36), nullable=True)
+
+    notes = Column(Text, nullable=True)
+
+    created_at = Column(
+        DateTime,
+        nullable=False,
+        default=_utcnow,
+    )
+
+    __table_args__ = (
+        Index(
+            "ix_alert_history_alert_created",
+            "alert_id",
+            "created_at",
+        ),
+    )
+
 
 class OutboxEvent(Base):
     """Event written atomically with a transaction, awaiting RabbitMQ delivery."""
@@ -89,3 +145,19 @@ class OutboxEvent(Base):
         UniqueConstraint("event_type", "aggregate_id", name="uq_outbox_event_type_aggregate"),
         Index("ix_outbox_pending", "published_at", "created_at"),
     )
+
+
+class UserRecord(Base):
+    """Application user with role-based access."""
+
+    __tablename__ = "users"
+
+    user_id = Column(String(36), primary_key=True)
+    username = Column(String(64), unique=True, nullable=False, index=True)
+    password_hash = Column(String(255), nullable=False)
+    payer_key = Column(String(256), unique=True, nullable=True)
+    role = Column(String(16), nullable=False, default="user")
+    is_active = Column(
+        Boolean, nullable=False, default=True, server_default="true"
+    )
+    created_at = Column(DateTime, nullable=False, default=_utcnow)

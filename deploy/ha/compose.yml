@@ -1,0 +1,60 @@
+services:
+  api-replica:
+    image: risk-engine-api:latest
+    container_name: risk-engine-api-2
+    restart: unless-stopped
+    mem_limit: 256m
+    cpus: "0.5"
+
+    env_file:
+      - ../../.env
+
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@pg-haproxy:5432/${POSTGRES_DB}
+      REDIS_URL: redis://redis:6379/0
+
+    networks:
+      - tx_db
+      - tx_cache
+
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"
+      interval: 15s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
+
+  api-haproxy:
+    image: haproxy:3.2.26-alpine
+    container_name: risk-engine-api-haproxy
+    restart: unless-stopped
+    mem_limit: 64m
+    cpus: "0.25"
+
+    volumes:
+      - ./haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+      - ./certs/risk-engine.pem:/etc/haproxy/certs/risk-engine.pem:ro
+
+    ports:
+      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:8443:8443"
+
+    networks:
+      - tx_cache
+
+    depends_on:
+      api-replica:
+        condition: service_healthy
+
+networks:
+  tx_db:
+    external: true
+    name: risk-engine_tx_db
+
+  tx_cache:
+    external: true
+    name: risk-engine_tx_cache

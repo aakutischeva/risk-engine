@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Администратор{% endblock %}
+{% block content %}
+<h1>Панель администратора</h1>
+    <div style="margin:20px 0;">
+      <a href="/admin/cases"
+         style="display:inline-block;padding:12px 18px;
+                background:#2563eb;color:#fff;
+                border-radius:8px;text-decoration:none;">
+        Открыть расследования →
+      </a>
+    </div>
+
+<p>Вы вошли как <strong>{{ admin.username }}</strong> · роль: admin. Данные загружаются из PostgreSQL.</p>
+<div class="grid">
+  <div class="metric">Транзакций <strong>{{ stats.total_transactions }}</strong></div>
+  <div class="metric">Fraud alerts <strong>{{ stats.total_alerts }}</strong></div>
+  <div class="metric">Открытых alerts <strong>{{ stats.open_alerts }}</strong></div>
+  <div class="metric">Средний fraud score <strong>{{ stats.avg_fraud_score }}</strong></div>
+</div>
+<section><h2>Пользователи и управление доступом</h2><div class="table-wrap"><table>
+<thead><tr><th>Логин</th><th>Роль</th><th>Payer key</th><th>Состояние</th><th>Действие</th></tr></thead>
+<tbody>{% for account in users %}<tr><td>{{ account.username }}</td><td>{{ account.role }}</td><td>{{ account.payer_key or '—' }}</td><td>{{ 'Активен' if account.is_active else 'Отключен' }}</td><td>{% if account.user_id != admin.user_id %}<form method="post" action="/admin/users/{{ account.user_id }}/toggle"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small-button">{{ 'Отключить' if account.is_active else 'Включить' }}</button></form>{% else %}Текущий аккаунт{% endif %}</td></tr>{% endfor %}</tbody>
+</table></div></section>
+<section><h2>Последние антифрод-предупреждения</h2><div class="table-wrap"><table>
+<thead><tr><th>ID</th><th>Транзакция</th><th>Риск</th><th>Fraud score</th><th>Статус</th></tr></thead>
+<tbody>{% for alert in alerts %}<tr><td>{{ alert.alert_id }}</td><td>{{ alert.transaction_id }}</td><td>{{ alert.risk_level }}</td><td>{{ alert.fraud_score }}</td><td>{{ alert.status }}</td></tr>{% else %}<tr><td colspan="5">Нет предупреждений</td></tr>{% endfor %}</tbody>
+</table></div></section>
+{% endblock %}

@@ -18,6 +18,8 @@ class AlertResponse(BaseModel):
     status: AlertStatus
     created_at: datetime
     resolved_at: datetime | None = None
+    assigned_to_user_id: str | None = None
+    notes: str | None = None
 
     model_config = {"from_attributes": True}
 
@@ -38,3 +40,37 @@ class AlertListResponse(BaseModel):
 
     total: int
     items: list[AlertResponse]
+
+
+class AlertAssignRequest(BaseModel):
+    """Assign or unassign an investigation."""
+
+    assignee_id: str | None = Field(
+        ...,
+        description="User ID of the assignee, or null to unassign.",
+    )
+    notes: str | None = Field(default=None, max_length=1024)
+
+
+class AlertNoteRequest(BaseModel):
+    """Add an analyst comment."""
+
+    notes: str = Field(..., min_length=1, max_length=1024)
+
+
+class AlertHistoryResponse(BaseModel):
+    """One event in the investigation audit trail."""
+
+    event_id: str
+    alert_id: str
+    actor_user_id: str | None
+    actor_username: str
+    action: str
+    old_status: str | None
+    new_status: str | None
+    old_assignee_id: str | None
+    new_assignee_id: str | None
+    notes: str | None
+    created_at: datetime
+
+    model_config = {"from_attributes": True}

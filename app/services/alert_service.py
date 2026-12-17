@@ -18,6 +18,8 @@ def _record_to_response(record: AlertRecord) -> AlertResponse:
         status=record.status,
         created_at=record.created_at,
         resolved_at=record.resolved_at,
+        assigned_to_user_id=record.assigned_to_user_id,
+        notes=record.notes,
     )
 
 
@@ -44,26 +46,6 @@ class AlertService:
         if record is None:
             return None
         return _record_to_response(record)
-
-    async def update_status(
-        self,
-        alert_id: str,
-        request: AlertUpdateRequest,
-    ) -> AlertResponse | None:
-        """Transition an alert to a new lifecycle status.
-
-        Args:
-            alert_id: UUID string of the alert to update.
-            request: The desired status and optional analyst notes.
-
-        Returns:
-            The updated alert response, or None if the alert was not found.
-        """
-        record = await self._repo.get_by_id(alert_id)
-        if record is None:
-            return None
-        updated = await self._repo.update_status(record, request.status, request.notes)
-        return _record_to_response(updated)
 
     async def list_alerts(
         self,

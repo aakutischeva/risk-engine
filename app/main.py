@@ -1,15 +1,19 @@
 """FastAPI application entry point for the Risk Engine."""
 
+import os
 import time
 from contextlib import asynccontextmanager
 from typing import Any
 
-from fastapi import FastAPI, Request, Response
+from fastapi import Depends, FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from loguru import logger
+from starlette.middleware.sessions import SessionMiddleware
 
 from app.api.routes.alerts import router as alerts_router
+from app.api.routes.web import router as web_router
+from app.core.auth import api_csrf, require_admin, require_investigator
 from app.api.routes.dashboard import router as dashboard_router
 from app.api.routes.transactions import router as transactions_router
 from app.core.config import settings
@@ -59,9 +63,19 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=[],
     allow_methods=["*"],
     allow_headers=["*"],
+)
+
+
+app.add_middleware(
+    SessionMiddleware,
+    secret_key=os.environ["RISK_ENGINE_SESSION_SECRET"],
+    session_cookie="risk_engine_session",
+    same_site="lax",
+    https_only=True,  # Session cookie is restricted to HTTPS
+    max_age=3600,
 )
 
 
@@ -106,9 +120,10 @@ async def handle_domain_error(_request: Request, exc: RiskEngineError) -> JSONRe
     )
 
 
-app.include_router(transactions_router)
-app.include_router(alerts_router)
-app.include_router(dashboard_router)
+app.include_router(transactions_router, dependencies=[Depends(require_admin), Depends(api_csrf)])
+app.include_router(alerts_router, dependencies=[Depends(require_investigator), Depends(api_csrf)])
+app.include_router(dashboard_router, dependencies=[Depends(require_admin), Depends(api_csrf)])
+app.include_router(web_router)
 
 
 @app.get("/health", tags=["System"], summary="Application health check")
@@ -119,3 +134,8 @@ async def health() -> dict[str, str]:
         Dictionary with ``status`` and ``version`` fields.
     """
     return {"status": "ok", "version": settings.APP_VERSION}
+
+# Prometheus monitoring
+from app.core.metrics import install_metrics
+
+install_metrics(app)

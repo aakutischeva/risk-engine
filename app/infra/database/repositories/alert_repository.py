@@ -58,33 +58,6 @@ class AlertRepository:
         await self._session.flush()
         return record
 
-    async def update_status(
-        self,
-        alert: AlertRecord,
-        status: AlertStatus,
-        notes: str | None = None,
-    ) -> AlertRecord:
-        """Transition an alert to a new lifecycle status.
-
-        Sets ``resolved_at`` automatically when the status is RESOLVED or
-        FALSE_POSITIVE.
-
-        Args:
-            alert: The ORM record to update.
-            status: The target status.
-            notes: Optional analyst notes to attach.
-
-        Returns:
-            The updated ORM record.
-        """
-        alert.status = status.value
-        if notes is not None:
-            alert.notes = notes
-        if status in (AlertStatus.RESOLVED, AlertStatus.FALSE_POSITIVE):
-            alert.resolved_at = datetime.now(UTC).replace(tzinfo=None)
-        await self._session.flush()
-        return alert
-
     async def list_alerts(
         self,
         status: AlertStatus | None = None,

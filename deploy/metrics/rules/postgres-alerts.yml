@@ -1,0 +1,50 @@
+groups:
+  - name: risk-engine-postgresql
+    rules:
+
+      - alert: PostgreSQLExporterDown
+        expr: up{job="risk-engine-postgres"} == 0
+        for: 2m
+        labels:
+          severity: critical
+          service: postgresql
+        annotations:
+          summary: "PostgreSQL exporter unavailable"
+          description: "Exporter {{ $labels.postgres_node }} is unreachable."
+
+      - alert: PostgreSQLDown
+        expr: pg_up{job="risk-engine-postgres"} == 0
+        for: 2m
+        labels:
+          severity: critical
+          service: postgresql
+        annotations:
+          summary: "PostgreSQL unavailable"
+          description: "Database on {{ $labels.postgres_node }} is unavailable."
+
+      - alert: PostgreSQLScrapeError
+        expr: pg_exporter_last_scrape_error{job="risk-engine-postgres"} != 0
+        for: 2m
+        labels:
+          severity: warning
+          service: postgresql
+        annotations:
+          summary: "PostgreSQL metrics collection failed"
+
+      - alert: PostgreSQLNoPrimary
+        expr: (count(pg_replication_is_replica{job="risk-engine-postgres"} == 0) or vector(0)) != 1
+        for: 2m
+        labels:
+          severity: critical
+          service: postgresql
+        annotations:
+          summary: "PostgreSQL primary count is not one"
+
+      - alert: PostgreSQLReplicationLost
+        expr: absent(pg_stat_replication_pg_wal_lsn_diff{job="risk-engine-postgres",state="streaming"})
+        for: 2m
+        labels:
+          severity: critical
+          service: postgresql
+        annotations:
+          summary: "PostgreSQL streaming replication is missing"

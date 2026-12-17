@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Risk Engine — Расследование</title>
+  <style>
+    :root { color-scheme: dark; font-family: system-ui, sans-serif; }
+    body { margin: 0; background: #101827; color: #e8edf5; }
+    header { background: #172338; padding: 22px 5%; border-bottom: 1px solid #334155; }
+    main { max-width: 1150px; margin: 30px auto; padding: 0 20px; }
+    a { color: #93c5fd; }
+    .card { background: #172338; border: 1px solid #334155;
+            border-radius: 12px; padding: 22px; margin-bottom: 20px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 20px; }
+    .muted { color: #94a3b8; }
+    .field { margin: 12px 0; overflow-wrap: anywhere; }
+    .label { display: block; color: #94a3b8; font-size: 13px; margin-bottom: 4px; }
+    input, select, textarea, button { box-sizing: border-box; font: inherit; }
+    input, select, textarea { width: 100%; padding: 11px; border-radius: 7px;
+      background: #0f172a; border: 1px solid #475569; color: #f8fafc; }
+    textarea { min-height: 75px; resize: vertical; }
+    button { background: #2563eb; border: 0; color: white; padding: 10px 16px;
+      border-radius: 7px; cursor: pointer; margin-top: 9px; }
+    button:hover { background: #1d4ed8; }
+    .history { border-left: 2px solid #475569; margin: 15px 0; padding: 4px 15px; }
+    .note { white-space: pre-wrap; overflow-wrap: anywhere; }
+    .rule { padding: 12px 0; border-bottom: 1px solid #334155; }
+    .ok { color: #86efac; }
+    .warning { color: #fbbf24; }
+    .critical { color: #f87171; }
+  </style>
+</head>
+<body>
+<header>
+  <a href="/admin/cases">← Очередь расследований</a>
+  <h1>Карточка расследования</h1>
+  <div class="muted">ID: {{ alert.alert_id }}</div>
+</header>
+
+<main>
+  {% if request.query_params.get("result") == "updated" %}
+  <div class="card ok">Изменения сохранены.</div>
+  {% endif %}
+
+  {% set error = request.query_params.get("error") %}
+  {% if error == "resolution_note_required" %}
+  <div class="card critical" role="alert">
+    Для закрытия расследования обязательно укажите обоснование решения.
+  </div>
+  {% elif error == "conflict" %}
+  <div class="card critical" role="alert">
+    Действие невозможно для текущего состояния расследования.
+  </div>
+  {% elif error == "invalid_assignee" %}
+  <div class="card critical" role="alert">
+    Выбранный ответственный недоступен.
+  </div>
+  {% elif error == "invalid_input" %}
+  <div class="card critical" role="alert">
+    Проверьте правильность заполнения формы.
+  </div>
+  {% endif %}
+
+  <div class="grid">
+    <section class="card">
+      <h2>Расследование</h2>
+      <div class="field"><span class="label">Статус</span>{{ status_labels.get(alert.status, alert.status) }}</div>
+      <div class="field"><span class="label">Уровень риска</span>{{ alert.risk_level }}</div>
+      <div class="field"><span class="label">Балл риска</span><strong>{{ alert.fraud_score }} / 100</strong></div>
+      <div class="field"><span class="label">Ответственный</span>{{ assignee_name }}</div>
+      <div class="field"><span class="label">Создано</span>{{ alert.created_at }}</div>
+      {% if alert.resolved_at %}
+      <div class="field"><span class="label">Закрыто</span>{{ alert.resolved_at }}</div>
+      {% endif %}
+    </section>
+
+    <section class="card">
+      <h2>Транзакция</h2>
+      <div class="field"><span class="label">ID операции</span>{{ alert.transaction_id }}</div>
+      {% if tx %}
+      <div class="field"><span class="label">Сумма</span>{{ "%.2f"|format(tx.amount) }} BRL</div>
+      <div class="field"><span class="label">Отправитель</span>{{ tx.payer_key }}</div>
+      <div class="field"><span class="label">Получатель</span>{{ tx.receiver_key }}</div>
+      <div class="field"><span class="label">Тип</span>{{ tx.transaction_type }}</div>
+      {% else %}
+      <p class="muted">Связанная транзакция не найдена.</p>
+      {% endif %}
+    </section>
+  </div>
+
+  <section class="card">
+    <h2>Объяснение оценки риска</h2>
+    {% for rule in rules %}
+    <div class="rule">
+      <strong>{{ rule.get("rule", "Правило") }}</strong>
+      — {{ rule.get("score", 0) }}/100
+      {% if rule.get("triggered") %}
+        <span class="critical">· Сработало</span>
+      {% else %}
+        <span class="muted">· Не сработало</span>
+      {% endif %}
+      <p class="muted">{{ rule.get("reason", "Причина не указана") }}</p>
+    </div>
+    {% else %}
+    <p class="muted">Детализация правил недоступна.</p>
+    {% endfor %}
+  </section>
+
+  <div class="grid">
+    <section class="card">
+      <h2>Назначение ответственного</h2>
+      {% if status_options %}
+      <form method="post" action="/admin/cases/{{ alert.alert_id }}/action">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="action" value="assign">
+        <label class="label" for="assignee">Ответственный сотрудник</label>
+        <select id="assignee" name="assignee_id">
+          <option value="">Не назначен</option>
+          {% for user in admin_users %}
+          <option value="{{ user.user_id }}"
+            {% if alert.assigned_to_user_id == user.user_id %}selected{% endif %}>
+            {{ user.username }}
+          </option>
+          {% endfor %}
+        </select>
+        <p><label class="label" for="assign_notes">Причина назначения (необязательно)</label>
+        <textarea id="assign_notes" name="notes" maxlength="1024"></textarea></p>
+        <button type="submit">Сохранить ответственного</button>
+      </form>
+      {% else %}
+      <p class="muted">Расследование закрыто. Назначение недоступно.</p>
+      {% endif %}
+    </section>
+
+    <section class="card">
+      <h2>Изменение статуса</h2>
+      {% if status_options %}
+      <form method="post" action="/admin/cases/{{ alert.alert_id }}/action">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="action" value="status">
+        <label class="label" for="status">Новый статус</label>
+        <select id="status" name="status">
+          {% for status in status_options %}
+          <option value="{{ status }}">{{ status_labels.get(status, status) }}</option>
+          {% endfor %}
+        </select>
+        <p><label class="label" for="status_notes">Обоснование решения</label>
+        <textarea id="status_notes" name="notes" maxlength="1024" {% if alert.status == "ACKNOWLEDGED" %}required{% endif %}
+          placeholder="Обязательно при закрытии расследования"></textarea></p>
+        <button type="submit">Изменить статус</button>
+      </form>
+      {% else %}
+      <p class="muted">Расследование завершено.</p>
+      {% endif %}
+    </section>
+  </div>
+
+  <section class="card">
+    <h2>Добавить комментарий</h2>
+    {% if status_options %}
+    <form method="post" action="/admin/cases/{{ alert.alert_id }}/action">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="action" value="note">
+      <textarea name="notes" maxlength="1024" required
+        placeholder="Результаты проверки, наблюдения, обоснование..."></textarea>
+      <button type="submit">Добавить в историю</button>
+    </form>
+    {% else %}
+    <p class="muted">Добавление комментариев в закрытое расследование недоступно.</p>
+    {% endif %}
+  </section>
+
+  <section class="card">
+    <h2>История действий</h2>
+    {% for event in history %}
+    <div class="history">
+      <strong>{{ event.action }}</strong>
+      <div class="muted">{{ event.actor_username }} · {{ event.created_at }}</div>
+      {% if event.old_status != event.new_status %}
+      <p>{{ status_labels.get(event.old_status, event.old_status) }} → {{ status_labels.get(event.new_status, event.new_status) }}</p>
+      {% endif %}
+      {% if event.notes %}
+      <p class="note">{{ event.notes }}</p>
+      {% endif %}
+      {% if event.action in ["ASSIGNED", "UNASSIGNED"] %}
+      <p class="muted">Ответственный: {{ assignee_names.get(event.old_assignee_id, event.old_assignee_id) if event.old_assignee_id else "—" }}
+        → {{ assignee_names.get(event.new_assignee_id, event.new_assignee_id) if event.new_assignee_id else "—" }}</p>
+      {% endif %}
+    </div>
+    {% else %}
+    <p class="muted">Действий по расследованию пока нет.</p>
+    {% endfor %}
+  </section>
+</main>
+</body>
+</html>

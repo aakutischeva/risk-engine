@@ -72,3 +72,17 @@ __pycache__/
 tests/integration/test_transactions_api_old.py
 backups/
 .secrets/
+/deploy/metrics/.env
+deploy/ha/certs/
+
+# Local source snapshots and temporary scripts
+*.before-*
+*.pre_ui_backup
+risk_engine_ui_step_01.sh
+
+# Database dumps and sensitive artifacts
+*.dump
+*.sql.gz
+*.tar.gz
+*.key
+*.pem

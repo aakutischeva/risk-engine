@@ -4,10 +4,14 @@ The transaction service is mocked at the boundary. These tests exercise
 request validation, routing, and response serialization, not scoring rules.
 """
 
+import base64
+import json
+import os
 from datetime import UTC, datetime
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from itsdangerous import TimestampSigner
 from httpx import ASGITransport, AsyncClient
 
 from app.domain.enums import RiskLevel, TransactionType
@@ -17,6 +21,7 @@ from app.domain.schemas.transaction import (
     TransactionResponse,
 )
 from app.infra.database.connection import get_session
+from app.infra.database.models import UserRecord
 from app.main import app
 
 _BASE = "/transactions"
@@ -69,8 +74,26 @@ def _response(
 def isolate_external_dependencies():
     """Prevent requests from opening the real database or connecting to Redis."""
 
+    class FakeSession:
+        async def get(self, model, uid):
+            if model is not UserRecord:
+                raise AssertionError("Unexpected database lookup")
+
+            if uid not in {"test-admin", "test-user"}:
+                return None
+
+            role = "admin" if uid == "test-admin" else "user"
+
+            return UserRecord(
+                user_id=uid,
+                username=uid,
+                password_hash="test-only",
+                role=role,
+                is_active=True,
+            )
+
     async def fake_session():
-        yield object()
+        yield FakeSession()
 
     old_override = app.dependency_overrides.get(get_session, _SENTINEL)
     app.dependency_overrides[get_session] = fake_session
@@ -85,10 +108,58 @@ def isolate_external_dependencies():
             app.dependency_overrides[get_session] = old_override
 
 
-async def _request(method: str, url: str, **kwargs):
-    """Send a request directly to FastAPI without starting its lifespan."""
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        return await client.request(method, url, **kwargs)
+_CSRF = "test-csrf-token"
+
+
+def _signed_session(uid: str) -> str:
+    """Create a valid test session using Starlette's signing format."""
+    payload = {
+        "uid": uid,
+        "csrf": _CSRF,
+    }
+
+    encoded = base64.b64encode(
+        json.dumps(payload).encode("utf-8")
+    )
+
+    signer = TimestampSigner(
+        os.environ["RISK_ENGINE_SESSION_SECRET"]
+    )
+
+    return signer.sign(encoded).decode("utf-8")
+
+
+async def _request(
+    method: str,
+    url: str,
+    *,
+    identity: str | None = "admin",
+    csrf: bool = True,
+    **kwargs,
+):
+    """Send an HTTPS request with a signed test session."""
+    headers = dict(kwargs.pop("headers", {}) or {})
+    cookies = dict(kwargs.pop("cookies", {}) or {})
+
+    if identity is not None:
+        uid = "test-admin" if identity == "admin" else "test-user"
+
+        cookies["risk_engine_session"] = _signed_session(uid)
+
+        if csrf:
+            headers["X-CSRF-Token"] = _CSRF
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="https://test",
+        cookies=cookies,
+    ) as client:
+        return await client.request(
+            method,
+            url,
+            headers=headers,
+            **kwargs,
+        )
 
 
 class TestSubmitTransactionEndpoint:
@@ -187,3 +258,35 @@ class TestHealthEndpoint:
         response = await _request("GET", "/health")
         assert response.status_code == 200
         assert response.json()["status"] == "ok"
+
+
+class TestTransactionSecurity:
+    @pytest.mark.asyncio
+    async def test_unauthenticated_request_returns_401(self):
+        response = await _request(
+            "POST",
+            _BASE,
+            identity=None,
+            json=_VALID_PAYLOAD,
+        )
+        assert response.status_code == 401
+
+    @pytest.mark.asyncio
+    async def test_missing_csrf_returns_403(self):
+        response = await _request(
+            "POST",
+            _BASE,
+            csrf=False,
+            json=_VALID_PAYLOAD,
+        )
+        assert response.status_code == 403
+
+    @pytest.mark.asyncio
+    async def test_regular_user_returns_403(self):
+        response = await _request(
+            "POST",
+            _BASE,
+            identity="user",
+            json=_VALID_PAYLOAD,
+        )
+        assert response.status_code == 403

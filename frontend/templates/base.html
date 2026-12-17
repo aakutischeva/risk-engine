@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Risk Engine — {% block title %}{% endblock %}</title>
+  <style>
+    :root{font-family:Inter,system-ui,Arial,sans-serif;color:#14243c;background:#f4f7fb}
+    *{box-sizing:border-box}body{margin:0}header{background:#152d4b;color:white;padding:17px max(24px,calc((100vw - 1060px)/2));display:flex;align-items:center;justify-content:space-between;gap:12px}
+    header strong{font-size:20px}.tag{font-size:11px;letter-spacing:1px;background:#dceeff;color:#10375b;padding:5px 9px;border-radius:20px}
+    main{max-width:1060px;margin:40px auto;padding:0 24px}h1{font-size:30px;margin:0 0 8px}h2{font-size:18px;margin:0 0 18px}
+    p{color:#607085}section{background:white;border:1px solid #e1e8f0;border-radius:14px;padding:24px;margin:20px 0;box-shadow:0 6px 20px #16305208}
+    .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:16px}.metric{border:1px solid #dfe7ef;border-radius:12px;padding:20px}.metric strong{display:block;font-size:30px;margin:6px 0}
+    label{display:block;font-size:13px;font-weight:600;margin-bottom:8px}input{width:100%;padding:12px;border:1px solid #cad6e5;border-radius:8px;margin-bottom:17px;font:inherit}
+    button{background:#1463b3;color:white;border:0;border-radius:8px;padding:11px 17px;cursor:pointer;font:inherit;font-weight:600}.muted{color:#607085}.error{color:#b42727}.success{color:#077343}
+    table{width:100%;border-collapse:collapse;font-size:13px}th{text-align:left;color:#607085;font-weight:600;border-bottom:1px solid #e4e9ef;padding:10px 12px}td{border-bottom:1px solid #edf1f5;padding:11px 12px;max-width:230px;overflow-wrap:anywhere}
+    .table-wrap{overflow-x:auto}.text-button{background:transparent;color:#fff;padding:6px}.small-button{padding:7px 10px;font-size:12px}.pill{border-radius:20px;background:#edf2f7;padding:5px 9px;font-size:11px}
+    @media(max-width:600px){main{margin:22px auto}h1{font-size:25px}section{padding:17px}}
+  </style>
+</head>
+<body>
+  <header><strong>◈ Risk Engine <span class="tag">SECURITY</span></strong>
+  {% if csrf is defined and (admin is defined or user is defined) %}
+  <form method="post" action="/logout" style="margin:0"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="text-button">Выйти</button></form>
+  {% endif %}</header>
+  <main>{% block content %}{% endblock %}</main>
+</body>
+</html>

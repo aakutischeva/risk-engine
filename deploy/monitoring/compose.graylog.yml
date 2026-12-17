@@ -1,0 +1,54 @@
+services:
+  mongodb:
+    image: mongo:7.0
+    command: ["mongod", "--wiredTigerCacheSizeGB", "0.25"]
+    mem_limit: 400m
+    restart: "no"
+    volumes:
+      - graylog-mongodb:/data/db
+
+  opensearch:
+    image: opensearchproject/opensearch:2.19.3
+    mem_limit: 900m
+    restart: "no"
+    environment:
+      discovery.type: single-node
+      plugins.security.disabled: "true"
+      action.auto_create_index: "false"
+      DISABLE_INSTALL_DEMO_CONFIG: "true"
+      OPENSEARCH_JAVA_OPTS: "-Xms384m -Xmx384m"
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+    volumes:
+      - graylog-opensearch:/usr/share/opensearch/data
+
+  graylog:
+    image: graylog/graylog:7.2
+    mem_limit: 850m
+    restart: "no"
+    depends_on:
+      - mongodb
+      - opensearch
+    entrypoint: >
+      /usr/bin/tini -- wait-for-it opensearch:9200 --
+      /docker-entrypoint.sh
+    environment:
+      GRAYLOG_PASSWORD_SECRET: ${GRAYLOG_PASSWORD_SECRET}
+      GRAYLOG_ROOT_PASSWORD_SHA2: ${GRAYLOG_ROOT_PASSWORD_SHA2}
+      GRAYLOG_SERVER_JAVA_OPTS: "-Xms384m -Xmx384m -XX:+UseG1GC"
+      GRAYLOG_NODE_ID_FILE: /usr/share/graylog/data/config/node-id
+      GRAYLOG_HTTP_BIND_ADDRESS: 0.0.0.0:9000
+      GRAYLOG_HTTP_EXTERNAL_URI: http://localhost:9000/
+      GRAYLOG_ELASTICSEARCH_HOSTS: http://opensearch:9200
+      GRAYLOG_MONGODB_URI: mongodb://mongodb:27017/graylog
+    ports:
+      - "127.0.0.1:9000:9000"
+    volumes:
+      - graylog-server:/usr/share/graylog/data
+
+volumes:
+  graylog-mongodb:
+  graylog-opensearch:
+  graylog-server:

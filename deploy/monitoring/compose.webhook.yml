@@ -1,0 +1,13 @@
+services:
+  security-webhook:
+    image: python:3.12-alpine
+    container_name: risk-engine-security-webhook
+    command: python -u /app/security_webhook.py
+    restart: unless-stopped
+    mem_limit: 64m
+    cpus: "0.25"
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - ./security_webhook.py:/app/security_webhook.py:ro

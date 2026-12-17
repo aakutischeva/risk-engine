@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Risk Engine — Расследования</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: system-ui, sans-serif;
+    }
+    body {
+      margin: 0;
+      background: #101827;
+      color: #e8edf5;
+    }
+    header {
+      padding: 22px 5%;
+      background: #172338;
+      border-bottom: 1px solid #334155;
+    }
+    main {
+      max-width: 1250px;
+      margin: 32px auto;
+      padding: 0 20px;
+    }
+    h1 { margin: 0 0 8px; }
+    a { color: #93c5fd; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .muted { color: #94a3b8; }
+    .card {
+      background: #172338;
+      border: 1px solid #334155;
+      border-radius: 12px;
+      padding: 22px;
+      margin: 20px 0;
+      overflow-x: auto;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 14px;
+    }
+    th, td {
+      padding: 13px 10px;
+      text-align: left;
+      border-bottom: 1px solid #334155;
+    }
+    th { color: #94a3b8; }
+    .tag {
+      display: inline-block;
+      padding: 5px 10px;
+      border-radius: 6px;
+      background: #334155;
+      font-size: 12px;
+    }
+    .high { color: #fbbf24; }
+    .critical { color: #f87171; }
+    .low { color: #86efac; }
+    .actions { margin-top: 20px; }
+
+    .filters {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 14px;
+      margin: 20px 0;
+      align-items: end;
+    }
+    .filters label {
+      display: block;
+      margin-bottom: 7px;
+      color: #cbd5e1;
+      font-size: 13px;
+    }
+    .filters input, .filters select {
+      box-sizing: border-box;
+      width: 100%;
+      padding: 11px;
+      border: 1px solid #475569;
+      border-radius: 7px;
+      background: #101827;
+      color: #e8edf5;
+    }
+    .filters button, .reset {
+      display: inline-block;
+      padding: 11px 15px;
+      background: #2563eb;
+      color: white;
+      border: 0;
+      border-radius: 7px;
+      cursor: pointer;
+      text-align: center;
+    }
+    .reset { background: #334155; }
+    .pagination {
+      display: flex;
+      gap: 18px;
+      align-items: center;
+      justify-content: center;
+      margin-top: 20px;
+    }
+
+  
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+      gap: 14px;
+      margin-bottom: 20px;
+    }
+    .stat-card {
+      background: #172338;
+      border: 1px solid #334155;
+      border-radius: 12px;
+      padding: 20px;
+    }
+    .stat-card .number {
+      font-size: 30px;
+      font-weight: 700;
+      margin-top: 9px;
+    }
+
+</style>
+</head>
+<body>
+<header>
+  {% if admin.role == "admin" %}
+  <a href="/admin">← Панель администратора</a>
+  {% else %}
+  <span class="muted">Рабочее место аналитика</span>
+  {% endif %}
+  <h1>Расследования подозрительных транзакций</h1>
+  <div class="muted">Risk Engine · Case Management</div>
+</header>
+
+<main>
+
+  <section class="stats-grid" aria-label="Статистика расследований">
+    <div class="stat-card">
+      <div class="muted">Всего расследований</div>
+      <div class="number">{{ case_stats.total }}</div>
+    </div>
+    <div class="stat-card">
+      <div class="muted">Открыто и в работе</div>
+      <div class="number">{{ case_stats.active }}</div>
+    </div>
+    <div class="stat-card">
+      <div class="muted">Завершено</div>
+      <div class="number">{{ case_stats.resolved }}</div>
+    </div>
+    <div class="stat-card">
+      <div class="muted">Ложные срабатывания</div>
+      <div class="number">{{ case_stats.false_positive }}</div>
+    </div>
+    <div class="stat-card">
+      <div class="muted">Среднее время закрытия</div>
+      <div class="number">{{ case_stats.avg_close_label }}</div>
+    </div>
+  </section>
+
+  <div class="card">
+    <h2>Очередь расследований</h2>
+    <p class="muted">
+      Используйте фильтры для поиска и обработки расследований.
+      
+    </p>
+
+
+    <form class="filters" method="get" action="/admin/cases">
+      <div>
+        <label for="filter-status">Статус</label>
+        <select id="filter-status" name="status">
+          <option value="">Все статусы</option>
+          {% for value, label in status_names.items() %}
+          <option value="{{ value }}"
+            {% if filters.status == value %}selected{% endif %}>
+            {{ label }}
+          </option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div>
+        <label for="filter-risk">Уровень риска</label>
+        <select id="filter-risk" name="risk_level">
+          <option value="">Все уровни</option>
+          <option value="HIGH"
+            {% if filters.risk_level == "HIGH" %}selected{% endif %}>
+            HIGH
+          </option>
+          <option value="CRITICAL"
+            {% if filters.risk_level == "CRITICAL" %}selected{% endif %}>
+            CRITICAL
+          </option>
+        </select>
+      </div>
+
+      <div>
+        <label for="filter-assignee">Ответственный</label>
+        <select id="filter-assignee" name="assignee">
+          <option value="">Все сотрудники</option>
+          <option value="unassigned"
+            {% if filters.assignee == "unassigned" %}selected{% endif %}>
+            Не назначен
+          </option>
+          {% for investigator in investigators %}
+          <option value="{{ investigator.user_id }}"
+            {% if filters.assignee == investigator.user_id %}selected{% endif %}>
+            {{ investigator.username }} ({{ investigator.role }})
+          </option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div>
+        <label for="filter-search">Поиск по ID</label>
+        <input id="filter-search"
+               type="search"
+               name="q"
+               maxlength="128"
+               placeholder="Alert ID или Transaction ID"
+               value="{{ filters.q }}">
+      </div>
+
+      <button type="submit">Применить фильтры</button>
+      <a class="reset" href="/admin/cases">Сбросить</a>
+    </form>
+
+    <p class="muted">
+      Найдено: {{ total }}.
+      Показано на странице: {{ alerts | length }}.
+    </p>
+
+    <table>
+      <thead>
+        <tr>
+          <th>Создано</th>
+          <th>Транзакция</th>
+          <th>Риск</th>
+          <th>Балл</th>
+          <th>Статус</th>
+          <th>Ответственный</th>
+          <th>Действие</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for alert in alerts %}
+        <tr>
+          <td>{{ alert.created_at }}</td>
+          <td>{{ alert.transaction_id }}</td>
+          <td>
+            <span class="tag {{ alert.risk_level | lower }}">
+              {{ alert.risk_level }}
+            </span>
+          </td>
+          <td>{{ alert.fraud_score }}</td>
+          <td>{{ status_names.get(alert.status, alert.status) }}</td>
+          <td>
+            {{ assignees.get(alert.assigned_to_user_id, "Не назначен")
+               if alert.assigned_to_user_id else "Не назначен" }}
+          </td>
+          <td>
+            <a href="/admin/cases/{{ alert.alert_id }}">
+              Открыть
+            </a>
+          </td>
+        </tr>
+        {% else %}
+        <tr>
+          <td colspan="7" class="muted">
+            По заданным фильтрам расследования не найдены.
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+
+    {% if total_pages > 1 %}
+    <nav class="pagination" aria-label="Страницы расследований">
+      {% if page > 1 %}
+      <a href="?{{ filter_query | urlencode }}&amp;page={{ page - 1 }}">
+        ← Назад
+      </a>
+      {% endif %}
+
+      <span>Страница {{ page }} из {{ total_pages }}</span>
+
+      {% if page < total_pages %}
+      <a href="?{{ filter_query | urlencode }}&amp;page={{ page + 1 }}">
+        Вперёд →
+      </a>
+      {% endif %}
+    </nav>
+    {% endif %}
+
+  </div>
+
+  <section class="card">
+    <h2>Работа сотрудников</h2>
+    <p class="muted">
+      Активные назначения отражают текущую нагрузку.
+      Закрытия и действия учитываются по истории расследований.
+    </p>
+
+    <table>
+      <thead>
+        <tr>
+          <th>Сотрудник</th>
+          <th>Роль</th>
+          <th>В работе</th>
+          <th>Закрыто лично</th>
+          <th>Действий</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for employee in case_stats.team %}
+        <tr>
+          <td>{{ employee.username }}</td>
+          <td>{{ employee.role }}</td>
+          <td>{{ employee.assigned }}</td>
+          <td>{{ employee.closed }}</td>
+          <td>{{ employee.actions }}</td>
+        </tr>
+        {% else %}
+        <tr>
+          <td colspan="5" class="muted">
+            Сотрудники не найдены.
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </section>
+
+</main>
+</body>
+</html>

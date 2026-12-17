@@ -1,0 +1,16 @@
+services:
+  fluent-bit:
+    image: fluent/fluent-bit:3.2
+    container_name: risk-engine-fluent-bit
+    restart: unless-stopped
+    user: "0:0"
+    mem_limit: 96m
+    cpus: "0.5"
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - /var/lib/docker/containers:/host/docker/containers:ro
+      - /var/log:/host/var/log:ro
+      - ./fluent-bit.conf:/fluent-bit/etc/fluent-bit.conf:ro
+      - ./enrich.lua:/fluent-bit/etc/enrich.lua:ro
+      - ./state:/fluent-bit/state

@@ -1,0 +1,76 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+  scrape_timeout: 5s
+
+rule_files:
+  - /etc/prometheus/rules/postgres-alerts.yml
+
+scrape_configs:
+  - job_name: risk-engine-api
+    metrics_path: /metrics
+    static_configs:
+      - targets:
+          - risk-engine-api:8000
+          - risk-engine-api-2:8000
+
+  - job_name: prometheus
+    static_configs:
+      - targets:
+          - localhost:9090
+
+  - job_name: risk-engine-haproxy
+    scheme: https
+    metrics_path: /metrics
+    scrape_interval: 15s
+    tls_config:
+      insecure_skip_verify: true
+    static_configs:
+      - targets:
+          - risk-engine-api-haproxy:8443
+
+  - job_name: risk-engine-rabbitmq
+    metrics_path: /metrics
+    scrape_interval: 15s
+    static_configs:
+      - targets:
+          - risk-engine-rabbitmq-metrics-proxy:9101
+        labels:
+          rabbitmq_node: rabbitmq-1
+      - targets:
+          - risk-engine-rabbitmq-metrics-proxy:9102
+        labels:
+          rabbitmq_node: rabbitmq-2
+      - targets:
+          - risk-engine-rabbitmq-metrics-proxy:9103
+        labels:
+          rabbitmq_node: rabbitmq-3
+
+  - job_name: risk-engine-redis
+    metrics_path: /metrics
+    scrape_interval: 15s
+    static_configs:
+      - targets:
+          - risk-engine-redis-exporter:9121
+
+
+  - job_name: risk-engine-postgres
+    metrics_path: /metrics
+    scrape_interval: 15s
+    static_configs:
+      - targets:
+          - risk-engine-postgres-exporter-1:9187
+        labels:
+          postgres_node: postgres-1
+      - targets:
+          - risk-engine-postgres-exporter-2:9187
+        labels:
+          postgres_node: postgres-2
+
+  - job_name: risk-engine-linux
+    scrape_interval: 15s
+    static_configs:
+      - targets:
+          - risk-engine-node-exporter:9100
+        labels:
+          host: risk-engine-ubuntu

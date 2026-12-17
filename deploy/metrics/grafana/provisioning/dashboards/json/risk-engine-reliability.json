@@ -1,0 +1,580 @@
+{
+  "id": null,
+  "uid": "risk-engine-reliability",
+  "title": "Risk Engine - Reliability & SLO",
+  "description": "Rolling 24h scrape-based SLI, demonstration SLO, estimated MTBF and MTTR. Not incident-grade metrics.",
+  "schemaVersion": 41,
+  "version": 2,
+  "editable": true,
+  "tags": [
+    "risk-engine",
+    "reliability",
+    "slo"
+  ],
+  "timezone": "browser",
+  "refresh": "30s",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Availability SLI — observed 24h",
+      "description": "Scrape-based availability of HAProxy and >=1 API replica. Not a real HTTP availability probe.",
+      "type": "stat",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 5
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "100 * avg_over_time((min(max by (job) (up{job=~\"risk-engine-api|risk-engine-haproxy\"})))[24h:1m])",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 99.5
+              }
+            ]
+          },
+          "min": 0,
+          "max": 100
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 2,
+      "title": "SLO goal — demonstration",
+      "description": "Illustrative target, not a measured metric or agreed SLA.",
+      "type": "stat",
+      "gridPos": {
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 5
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "vector(99.5)",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 3,
+      "title": "Error budget consumed — observed 24h",
+      "description": "Share of the error budget used in the observed part of the window.",
+      "type": "stat",
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 6,
+        "h": 5
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "100 * (sum_over_time((min(max by (job) (up{job=~\"risk-engine-api|risk-engine-haproxy\"})) == bool 0)[24h:1m])) / (count_over_time((min(max by (job) (up{job=~\"risk-engine-api|risk-engine-haproxy\"})))[24h:1m]) * (1 - 99.5 / 100))",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 4,
+      "title": "Downtime — observed 24h",
+      "description": "Approximate minutes with all API targets down or HAProxy scrape down.",
+      "type": "stat",
+      "gridPos": {
+        "x": 18,
+        "y": 0,
+        "w": 6,
+        "h": 5
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum_over_time((min(max by (job) (up{job=~\"risk-engine-api|risk-engine-haproxy\"})) == bool 0)[24h:1m])",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "m"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 5,
+      "title": "Outage transitions — observed 24h",
+      "description": "Estimated 1->0 transitions at 1 minute resolution.",
+      "type": "stat",
+      "gridPos": {
+        "x": 0,
+        "y": 5,
+        "w": 6,
+        "h": 5
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum_over_time(((min(max by (job) (up{job=~\"risk-engine-api|risk-engine-haproxy\"} offset 1m)) == bool 1) * (min(max by (job) (up{job=~\"risk-engine-api|risk-engine-haproxy\"})) == bool 0))[24h:1m])",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 6,
+      "title": "Recoveries — observed 24h",
+      "description": "Estimated 0->1 transitions at 1 minute resolution.",
+      "type": "stat",
+      "gridPos": {
+        "x": 6,
+        "y": 5,
+        "w": 6,
+        "h": 5
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum_over_time(((min(max by (job) (up{job=~\"risk-engine-api|risk-engine-haproxy\"} offset 1m)) == bool 0) * (min(max by (job) (up{job=~\"risk-engine-api|risk-engine-haproxy\"})) == bool 1))[24h:1m])",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 7,
+      "title": "MTBF estimate — observed 24h",
+      "description": "Only defined when an outage has been observed; approximate from scrape data.",
+      "type": "stat",
+      "gridPos": {
+        "x": 12,
+        "y": 5,
+        "w": 6,
+        "h": 5
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "((sum_over_time((min(max by (job) (up{job=~\"risk-engine-api|risk-engine-haproxy\"})) == bool 1)[24h:1m])) / 60 / (sum_over_time(((min(max by (job) (up{job=~\"risk-engine-api|risk-engine-haproxy\"} offset 1m)) == bool 1) * (min(max by (job) (up{job=~\"risk-engine-api|risk-engine-haproxy\"})) == bool 0))[24h:1m]))) and (sum_over_time(((min(max by (job) (up{job=~\"risk-engine-api|risk-engine-haproxy\"} offset 1m)) == bool 1) * (min(max by (job) (up{job=~\"risk-engine-api|risk-engine-haproxy\"})) == bool 0))[24h:1m]) > 0)",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "h"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 8,
+      "title": "MTTR estimate — observed 24h",
+      "description": "Approximate, can include unresolved outage time; requires incident timeline for rigorous MTTR.",
+      "type": "stat",
+      "gridPos": {
+        "x": 18,
+        "y": 5,
+        "w": 6,
+        "h": 5
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "((sum_over_time((min(max by (job) (up{job=~\"risk-engine-api|risk-engine-haproxy\"})) == bool 0)[24h:1m])) / (sum_over_time(((min(max by (job) (up{job=~\"risk-engine-api|risk-engine-haproxy\"} offset 1m)) == bool 0) * (min(max by (job) (up{job=~\"risk-engine-api|risk-engine-haproxy\"})) == bool 1))[24h:1m]))) and (sum_over_time(((min(max by (job) (up{job=~\"risk-engine-api|risk-engine-haproxy\"} offset 1m)) == bool 0) * (min(max by (job) (up{job=~\"risk-engine-api|risk-engine-haproxy\"})) == bool 1))[24h:1m]) > 0)",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "m"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 9,
+      "title": "API technical availability — timeline",
+      "description": "Current technical status as inferred from scrape success.",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 10,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "100 * (min(max by (job) (up{job=~\"risk-engine-api|risk-engine-haproxy\"})))",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "min": 0,
+          "max": 100
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      }
+    },
+    {
+      "id": 10,
+      "title": "API request rate",
+      "description": "Application counter over both replicas.",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 10,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(risk_engine_http_requests_total{job=\"risk-engine-api\"}[5m]))",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      }
+    },
+    {
+      "id": 11,
+      "title": "HTTP latency p95",
+      "description": "Rolling p95 based on app histogram; empty if no request samples.",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 18,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(risk_engine_http_request_duration_seconds_bucket{job=\"risk-engine-api\"}[5m])))",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      }
+    },
+    {
+      "id": 12,
+      "title": "PostgreSQL primary count",
+      "description": "Current role metric; not a substitute for checking Patroni leader.",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 18,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "count(pg_replication_is_replica{job=\"risk-engine-postgres\"} == 0) or vector(0)",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      }
+    },
+    {
+      "id": 13,
+      "title": "Observed coverage — hours",
+      "description": "Full 24h history is not available until 24h after recording starts.",
+      "type": "stat",
+      "gridPos": {
+        "x": 0,
+        "y": 26,
+        "w": 12,
+        "h": 5
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "(count_over_time((min(max by (job) (up{job=~\"risk-engine-api|risk-engine-haproxy\"})))[24h:1m])) / 60",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "h"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 14,
+      "title": "SLO met — observed window (1/0)",
+      "description": "Compliance over observed samples only; insufficient history may bias it.",
+      "type": "stat",
+      "gridPos": {
+        "x": 12,
+        "y": 26,
+        "w": 12,
+        "h": 5
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "(100 * avg_over_time((min(max by (job) (up{job=~\"risk-engine-api|risk-engine-haproxy\"})))[24h:1m])) >= bool 99.5",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Кабинет пользователя{% endblock %}
+{% block content %}
+<h1>Кабинет пользователя</h1>
+<p>Вы вошли как <strong>{{ user.username }}</strong> · роль: user · плательщик: {{ user.payer_key }}</p>
+<div class="grid">
+  <section><h2>Проверить транзакцию</h2>
+    {% if result == 'created' %}<p class="success">Транзакция обработана. Результат в таблице ниже.</p>{% elif result == 'invalid' %}<p class="error">Некорректные данные транзакции.</p>{% endif %}
+    <form method="post" action="/user/transactions">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label for="amount">Сумма, BRL</label><input type="number" id="amount" name="amount" step="0.01" min="0.01" required>
+      <label for="receiver_key">Получатель</label><input id="receiver_key" name="receiver_key" maxlength="256" required>
+      <button type="submit">Оценить риск</button>
+    </form>
+  </section>
+  <section><h2>Границы доступа</h2><p>Доступны только транзакции плательщика, закрепленного за вашей учётной записью. Идентификатор отправителя задает сервер, а не браузер.</p></section>
+</div>
+<section><h2>Мои последние транзакции</h2><div class="table-wrap"><table>
+<thead><tr><th>ID</th><th>Сумма</th><th>Получатель</th><th>Fraud score</th><th>Риск</th><th>Дата (UTC)</th></tr></thead>
+<tbody>{% for tx in rows %}<tr><td>{{ tx.transaction_id }}</td><td>{{ tx.amount }}</td><td>{{ tx.receiver_key }}</td><td>{{ tx.fraud_score }}</td><td><span class="pill">{{ tx.risk_level }}</span></td><td>{{ tx.created_at }}</td></tr>{% else %}<tr><td colspan="6" class="muted">Транзакций пока нет</td></tr>{% endfor %}</tbody>
+</table></div></section>
+{% endblock %}

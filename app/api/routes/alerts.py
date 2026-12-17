@@ -1,47 +1,57 @@
-"""API routes for fraud alert management."""
+"""Authenticated fraud investigation API."""
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import http_not_found
 from app.domain.enums import AlertStatus, RiskLevel
 from app.domain.schemas.alert import (
+    AlertAssignRequest,
+    AlertHistoryResponse,
     AlertListResponse,
+    AlertNoteRequest,
     AlertResponse,
     AlertUpdateRequest,
 )
 from app.infra.database.connection import get_session
+from app.infra.database.models import UserRecord
 from app.services.alert_service import AlertService
-
-router = APIRouter(prefix="/alerts", tags=["Alerts"])
-
-
-@router.get(
-    "",
-    response_model=AlertListResponse,
-    summary="List fraud alerts with optional filters",
+from app.services.case_management_service import (
+    CaseManagementService,
+    CaseNotFoundError,
+    CaseConflictError,
+    InvalidAssigneeError,
 )
+from app.core.auth import api_csrf, require_investigator
+
+
+router = APIRouter(
+    prefix="/alerts",
+    tags=["Alerts"],
+    dependencies=[Depends(require_investigator)],
+)
+
+
+def case_error(exc: Exception) -> HTTPException:
+    if isinstance(exc, CaseNotFoundError):
+        return HTTPException(404, "Investigation not found")
+    if isinstance(exc, CaseConflictError):
+        return HTTPException(409, str(exc))
+    if isinstance(exc, InvalidAssigneeError):
+        return HTTPException(422, str(exc))
+    if isinstance(exc, ValueError):
+        return HTTPException(422, str(exc))
+    return HTTPException(500, "Unexpected investigation error")
+
+
+@router.get("", response_model=AlertListResponse)
 async def list_alerts(
     status_filter: AlertStatus | None = Query(None, alias="status"),
     risk_level: RiskLevel | None = Query(None),
     limit: int = Query(50, ge=1, le=100),
     offset: int = Query(0, ge=0),
     session: AsyncSession = Depends(get_session),
-) -> AlertListResponse:
-    """Return a paginated list of fraud alerts.
-
-    Args:
-        status_filter: Optional lifecycle status filter.
-        risk_level: Optional risk level filter.
-        limit: Page size.
-        offset: Pagination offset.
-        session: Injected async database session.
-
-    Returns:
-        Paginated list with total count.
-    """
-    service = AlertService(session=session)
-    return await service.list_alerts(
+):
+    return await AlertService(session=session).list_alerts(
         status=status_filter,
         risk_level=risk_level,
         limit=limit,
@@ -49,63 +59,80 @@ async def list_alerts(
     )
 
 
-@router.get(
-    "/{alert_id}",
-    response_model=AlertResponse,
-    summary="Retrieve a fraud alert by ID",
-)
+@router.get("/{alert_id}", response_model=AlertResponse)
 async def get_alert(
     alert_id: str,
     session: AsyncSession = Depends(get_session),
-) -> AlertResponse:
-    """Return a single fraud alert.
-
-    Args:
-        alert_id: UUID string of the alert.
-        session: Injected async database session.
-
-    Raises:
-        404: If the alert does not exist.
-
-    Returns:
-        The alert resource.
-    """
-    service = AlertService(session=session)
-    result = await service.get_by_id(alert_id)
+):
+    result = await AlertService(session=session).get_by_id(alert_id)
     if result is None:
-        raise http_not_found(f"Alert '{alert_id}' not found.")
+        raise HTTPException(404, "Investigation not found")
     return result
 
 
-@router.patch(
-    "/{alert_id}",
-    response_model=AlertResponse,
-    summary="Update the status of a fraud alert",
-    description=(
-        "Transition an alert through its lifecycle: "
-        "OPEN → ACKNOWLEDGED → RESOLVED or FALSE_POSITIVE."
-    ),
-)
+@router.patch("/{alert_id}", response_model=AlertResponse, dependencies=[Depends(api_csrf)])
 async def update_alert_status(
     alert_id: str,
     request: AlertUpdateRequest,
+    actor: UserRecord = Depends(require_investigator),
     session: AsyncSession = Depends(get_session),
-) -> AlertResponse:
-    """Update the lifecycle status of a fraud alert.
+):
+    service = CaseManagementService(session)
+    try:
+        return await service.change_status(
+            alert_id, request.status, actor, request.notes
+        )
+    except (CaseNotFoundError, CaseConflictError, ValueError) as exc:
+        raise case_error(exc) from exc
 
-    Args:
-        alert_id: UUID string of the alert to update.
-        request: The desired status and optional analyst notes.
-        session: Injected async database session.
 
-    Raises:
-        404: If the alert does not exist.
+@router.post("/{alert_id}/assign", response_model=AlertResponse, dependencies=[Depends(api_csrf)])
+async def assign_alert(
+    alert_id: str,
+    request: AlertAssignRequest,
+    actor: UserRecord = Depends(require_investigator),
+    session: AsyncSession = Depends(get_session),
+):
+    service = CaseManagementService(session)
+    try:
+        return await service.assign(
+            alert_id, request.assignee_id, actor, request.notes
+        )
+    except (
+        CaseNotFoundError,
+        CaseConflictError,
+        InvalidAssigneeError,
+        ValueError,
+    ) as exc:
+        raise case_error(exc) from exc
 
-    Returns:
-        The updated alert resource.
-    """
-    service = AlertService(session=session)
-    result = await service.update_status(alert_id, request)
-    if result is None:
-        raise http_not_found(f"Alert '{alert_id}' not found.")
-    return result
+
+@router.post("/{alert_id}/notes", response_model=AlertResponse, dependencies=[Depends(api_csrf)])
+async def add_alert_note(
+    alert_id: str,
+    request: AlertNoteRequest,
+    actor: UserRecord = Depends(require_investigator),
+    session: AsyncSession = Depends(get_session),
+):
+    service = CaseManagementService(session)
+    try:
+        return await service.add_note(
+            alert_id, actor, request.notes
+        )
+    except (CaseNotFoundError, CaseConflictError, ValueError) as exc:
+        raise case_error(exc) from exc
+
+
+@router.get(
+    "/{alert_id}/history",
+    response_model=list[AlertHistoryResponse],
+)
+async def get_alert_history(
+    alert_id: str,
+    session: AsyncSession = Depends(get_session),
+):
+    service = CaseManagementService(session)
+    try:
+        return await service.get_history(alert_id)
+    except CaseNotFoundError as exc:
+        raise case_error(exc) from exc

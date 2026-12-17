@@ -139,3 +139,26 @@ async def health() -> dict[str, str]:
 from app.core.metrics import install_metrics
 
 install_metrics(app)
+
+
+# Readiness probe: verify database connectivity before accepting traffic.
+from fastapi import Depends as _ready_depends
+from fastapi.responses import JSONResponse as _ready_response
+from sqlalchemy import text as _ready_sql
+from sqlalchemy.ext.asyncio import AsyncSession as _ready_session
+from app.infra.database.connection import get_session as _ready_get_session
+
+
+@app.get("/ready", include_in_schema=False)
+async def risk_engine_readiness(
+    db: _ready_session = _ready_depends(_ready_get_session),
+):
+    try:
+        await db.execute(_ready_sql("SELECT 1"))
+    except Exception:
+        return _ready_response(
+            status_code=503,
+            content={"status": "not_ready"},
+        )
+
+    return {"status": "ready"}

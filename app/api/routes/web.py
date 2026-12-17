@@ -489,3 +489,297 @@ async def admin_case_action(
         return go(f"/admin/cases/{alert_id}?error={code}")
 
     return go(f"/admin/cases/{alert_id}?result=updated")
+
+
+@router.get("/_internal/ui/bootstrap")
+async def ui_bootstrap(request: Request):
+    """Provide a session-bound CSRF token to the frontend service."""
+    from fastapi.responses import JSONResponse
+
+    return JSONResponse(
+        {"csrf": csrf_token(request)},
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@router.get("/_internal/ui/operator")
+async def operator_ui_data(
+    request: Request,
+    user: UserRecord = Depends(current_user),
+    db: AsyncSession = Depends(get_session),
+):
+    """Return data for the separate operator frontend."""
+    from fastapi.encoders import jsonable_encoder
+    from fastapi.responses import JSONResponse
+
+    if user.role != "user" or not user.payer_key:
+        raise HTTPException(
+            status_code=403,
+            detail="User account required",
+        )
+
+    rows = (await db.scalars(
+        select(TransactionRecord)
+        .where(TransactionRecord.payer_key == user.payer_key)
+        .order_by(TransactionRecord.created_at.desc())
+        .limit(30)
+    )).all()
+
+    transactions = [
+        {
+            "transaction_id": row.transaction_id,
+            "amount": row.amount,
+            "receiver_key": row.receiver_key,
+            "fraud_score": row.fraud_score,
+            "risk_level": row.risk_level,
+            "created_at": row.created_at,
+        }
+        for row in rows
+    ]
+
+    return JSONResponse(
+        content=jsonable_encoder({
+            "user": {
+                "user_id": user.user_id,
+                "username": user.username,
+                "role": user.role,
+                "payer_key": user.payer_key,
+            },
+            "rows": transactions,
+            "csrf": csrf_token(request),
+        }),
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@router.get("/_internal/ui/admin")
+async def admin_ui_data(
+    request: Request,
+    admin: UserRecord = Depends(require_admin),
+    db: AsyncSession = Depends(get_session),
+):
+    """Provide authorized administrator dashboard data."""
+    from fastapi.encoders import jsonable_encoder
+    from fastapi.responses import JSONResponse
+
+    stats = await get_stats(db)
+
+    users = (await db.scalars(
+        select(UserRecord)
+        .order_by(UserRecord.username)
+        .limit(100)
+    )).all()
+
+    alerts = (await db.scalars(
+        select(AlertRecord)
+        .order_by(AlertRecord.created_at.desc())
+        .limit(20)
+    )).all()
+
+    data = {
+        "admin": {
+            "user_id": admin.user_id,
+            "username": admin.username,
+            "role": admin.role,
+        },
+        "stats": stats,
+        "users": [
+            {
+                "user_id": u.user_id,
+                "username": u.username,
+                "role": u.role,
+                "payer_key": u.payer_key,
+                "is_active": u.is_active,
+            }
+            for u in users
+        ],
+        "alerts": [
+            {
+                "alert_id": a.alert_id,
+                "transaction_id": a.transaction_id,
+                "risk_level": a.risk_level,
+                "fraud_score": a.fraud_score,
+                "status": a.status,
+            }
+            for a in alerts
+        ],
+        "csrf": csrf_token(request),
+    }
+
+    return JSONResponse(
+        content=jsonable_encoder(data),
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+# Internal data endpoints for the separate Case Management frontend.
+# Existing handlers remain the source of business logic and authorization.
+
+def _case_ui_value(obj, field):
+    return obj[field] if isinstance(obj, dict) else getattr(obj, field)
+
+
+@router.get("/_internal/ui/cases")
+async def cases_ui_data(
+    request: Request,
+    admin: UserRecord = Depends(require_investigator),
+    db: AsyncSession = Depends(get_session),
+    status: str = Query(default="", max_length=32),
+    risk_level: str = Query(default="", max_length=16),
+    assignee: str = Query(default="", max_length=64),
+    q: str = Query(default="", max_length=128),
+    page: int = Query(default=1, ge=1, le=10000),
+):
+    from fastapi.encoders import jsonable_encoder
+    from fastapi.responses import JSONResponse
+
+    rendered = await admin_cases_queue(
+        request=request,
+        admin=admin,
+        db=db,
+        status=status,
+        risk_level=risk_level,
+        assignee=assignee,
+        q=q,
+        page=page,
+    )
+
+    c = rendered.context
+    stats = c["case_stats"]
+
+    data = {
+        "admin": {
+            "user_id": admin.user_id,
+            "username": admin.username,
+            "role": admin.role,
+        },
+        "alerts": [
+            {
+                "alert_id": a.alert_id,
+                "transaction_id": a.transaction_id,
+                "created_at": str(a.created_at),
+                "risk_level": a.risk_level,
+                "fraud_score": a.fraud_score,
+                "status": a.status,
+                "assigned_to_user_id": a.assigned_to_user_id,
+            }
+            for a in c["alerts"]
+        ],
+        "assignees": c["assignees"],
+        "investigators": [
+            {
+                "user_id": u.user_id,
+                "username": u.username,
+                "role": u.role,
+            }
+            for u in c["investigators"]
+        ],
+        "case_stats": {
+            "total": _case_ui_value(stats, "total"),
+            "active": _case_ui_value(stats, "active"),
+            "resolved": _case_ui_value(stats, "resolved"),
+            "false_positive": _case_ui_value(stats, "false_positive"),
+            "avg_close_label": _case_ui_value(stats, "avg_close_label"),
+            "team": [
+                {
+                    key: _case_ui_value(member, key)
+                    for key in ("username", "role", "assigned", "closed", "actions")
+                }
+                for member in _case_ui_value(stats, "team")
+            ],
+        },
+        "filters": c["filters"],
+        "filter_query": c["filter_query"],
+        "total": c["total"],
+        "page": c["page"],
+        "page_size": c["page_size"],
+        "total_pages": c["total_pages"],
+        "status_names": c["status_names"],
+    }
+
+    return JSONResponse(
+        jsonable_encoder(data),
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@router.get("/_internal/ui/cases/{alert_id}")
+async def case_detail_ui_data(
+    alert_id: str,
+    request: Request,
+    admin: UserRecord = Depends(require_investigator),
+    db: AsyncSession = Depends(get_session),
+):
+    from fastapi.encoders import jsonable_encoder
+    from fastapi.responses import JSONResponse
+
+    rendered = await admin_case_detail(
+        alert_id=alert_id,
+        request=request,
+        admin=admin,
+        db=db,
+    )
+
+    c = rendered.context
+    alert = c["alert"]
+    tx = c["tx"]
+
+    data = {
+        "admin": {
+            "user_id": admin.user_id,
+            "username": admin.username,
+            "role": admin.role,
+        },
+        "alert": {
+            key: getattr(alert, key)
+            for key in (
+                "alert_id", "transaction_id", "status",
+                "risk_level", "fraud_score",
+                "assigned_to_user_id",
+            )
+        },
+        "tx": (
+            {
+                key: getattr(tx, key)
+                for key in (
+                    "amount", "payer_key", "receiver_key",
+                    "transaction_type",
+                )
+            }
+            if tx is not None else None
+        ),
+        "history": [
+            {
+                key: getattr(event, key)
+                for key in (
+                    "action", "actor_username", "created_at",
+                    "old_status", "new_status", "notes",
+                    "old_assignee_id", "new_assignee_id",
+                )
+            }
+            for event in c["history"]
+        ],
+        "rules": c["rules"],
+        "admin_users": [
+            {
+                "user_id": u.user_id,
+                "username": u.username,
+            }
+            for u in c["admin_users"]
+        ],
+        "assignee_name": c["assignee_name"],
+        "status_options": c["status_options"],
+        "csrf": c["csrf"],
+        "assignee_names": c["assignee_names"],
+        "status_labels": c["status_labels"],
+    }
+
+    data["alert"]["created_at"] = str(alert.created_at)
+    data["alert"]["resolved_at"] = (
+        str(alert.resolved_at) if alert.resolved_at else None
+    )
+
+    return JSONResponse(
+        jsonable_encoder(data),
+        headers={"Cache-Control": "no-store"},
+    )
